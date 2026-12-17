@@ -19,7 +19,7 @@ input,button{font:inherit;border:1px solid #363943;border-radius:9px;padding:12p
 <script>
 'use strict';
 const $=s=>document.querySelector(s),frame=$('iframe'),api='https://api.github.com/repos/excelexx/quantprof-study/contents/';
-const encoder=new TextEncoder(), decoder=new TextDecoder(),digest='124410b7b50db6d365cb648c67122894faf843855906d70e6cb160445ee2a039';
+const encoder=new TextEncoder(), decoder=new TextDecoder(),digest='2389968a6f80f77380b033d59332c3de639c0098138718541dd692e6db595e2a';
 let shadow;
 let credential='',base,current,dirty=false,busy=false,timer,site='',blob='',lastSync=0;
 const statusText=s=>$('#status').textContent=s;
@@ -111,7 +111,7 @@ $('#form').onsubmit=async e=>{
  if(!key.startsWith('github_pat_')){$('#message').textContent='Use a fine-grained token starting with github_pat_.';return}
  credential=key;$('#open').disabled=true;$('#message').textContent='Opening your private library…';
  try{
-  const [file,remote]=await Promise.all([request('index.html',undefined,true),read()]);
+  const [file,remote]=await Promise.all([request('index.html?ref=7774f5d07a97c39dcd81a182e7f41d478f84864d',undefined,true),read()]);
   const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(file))),b=>b.toString(16).padStart(2,'0')).join('');
   if(actual!==digest)throw Error('Reader verification failed. Check the published version.');
   site=file;current=base=remote.data;mount();$('#panel').hidden=false;$('#login').hidden=true;lastSync=Date.now();statusText('Synced')
