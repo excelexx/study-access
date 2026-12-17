@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://api.github.com; frame-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>Study library</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0a0b0e;color:#f5f6fa;font:16px/1.55 system-ui,sans-serif;color-scheme:dark}main{max-width:500px;margin:auto;padding:clamp(36px,12vh,145px) 24px 40px}
@@ -10,18 +10,14 @@ h1{font-size:36px;letter-spacing:-.05em;line-height:1.1;margin:16px 0}p,li,small
 input,button{font:inherit;border:1px solid #363943;border-radius:9px;padding:12px;background:#14161c;color:inherit}main input,main button{width:100%;margin:9px 0}main button{background:#a4f87b;color:#102409;font-weight:700}button:disabled{opacity:.5}form{margin-top:26px}details{margin-top:20px;border-top:1px solid #2b2e36;padding-top:18px}li{margin:8px 0;font-size:15px}
 #message{color:#ffcf86;font-size:14px}#panel{display:flex;flex-direction:column;height:100vh;height:100dvh}header{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:6px 14px;background:#121518;border-bottom:1px solid #293038}header button{font-size:12px;padding:5px 10px;white-space:nowrap}#status{color:#baf59a;margin-right:auto;font-size:13px}iframe{border:none;flex:1;width:100%}[hidden]{display:none!important}
 </style></head><body>
-<main id="login"><b>↗ &nbsp; PRIVATE LIBRARY</b><h1>Pick up where you left off.</h1><p>Use your GitHub token to open the course and sync your progress across devices.</p>
-<form id="form"><label for="token">Fine-grained GitHub token</label><input required id="token" autocomplete="off" type="password" spellcheck="false" placeholder="github_pat_…"><button id="open">Open study library →</button></form>
-<div role="alert" id="message"></div><small>The token stays in memory for this session and goes only to GitHub’s API. Sign out when you finish on a shared device.</small>
-<details open><summary>First time on this device?</summary><ol><li><a href="https://github.com/settings/personal-access-tokens/new?name=Study%20library&amp;contents=write" target="_blank" rel="noopener noreferrer">Create a fine-grained token</a> in GitHub.</li><li>Under <strong>Only select repositories</strong>, choose <strong>quantprof-study</strong> only.</li><li>Set <strong>Contents</strong> to <strong>Read and write</strong>, generate the token and save it in your password manager.</li></ol></details>
-<details><summary>Bring over offline progress</summary><p>Open the chart icon in your offline copy and export progress. After signing in here, use the same icon to import your backup. Wait for Synced before closing.</p></details></main>
-<section id="panel" hidden><header><span role="status" id="status"></span><button id="sync">Sync now</button><button id="logout">Sign out</button></header><iframe title="Study library" sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox"></iframe></section>
+<main id="login"><b>↗ &nbsp; STUDY LIBRARY</b><h1>Open your library</h1><p id="message" role="status">Use your full bookmark on this device the first time. Then this page opens directly.</p><a href="sync.html">Optional GitHub sync</a></main>
+<section id="panel" hidden><header><span role="status" id="status"></span><a style="font-size:13px" href="sync.html" target="_blank" rel="noreferrer">GitHub sync ↗</a></header><iframe title="Study library" sandbox="allow-scripts allow-downloads allow-popups allow-popups-to-escape-sandbox"></iframe></section>
 <script>
 'use strict';
-const $=s=>document.querySelector(s),frame=$('iframe'),api='https://api.github.com/repos/excelexx/quantprof-study/contents/';
+const $=s=>document.querySelector(s),frame=$('iframe');
 const encoder=new TextEncoder(), decoder=new TextDecoder(),digest='2389968a6f80f77380b033d59332c3de639c0098138718541dd692e6db595e2a';
 let shadow;
-let credential='',base,current,dirty=false,busy=false,timer,site='',blob='',lastSync=0;
+let current,site;
 const statusText=s=>$('#status').textContent=s;
 function encode(v){
  const bytes=encoder.encode(JSON.stringify(v));let raw='';
@@ -29,19 +25,6 @@ function encode(v){
  return btoa(raw)
 }
 function decode(s){return JSON.parse(decoder.decode(Uint8Array.from(atob(s),c=>c.charCodeAt(0))))}
-async function request(name,write,raw=false){
- const headers={Authorization:'Bearer '+credential,Accept:raw?'application/vnd.github.raw+json':'application/vnd.github+json'};
- if(write)headers['Content-Type']='application/json';
- const r=await fetch(api+name,{method:write?'PUT':'GET',headers,body:write?JSON.stringify(write):undefined,cache:'no-store',credentials:'omit',redirect:'error',signal:AbortSignal.timeout(45000)});
- if(!r.ok)throw Error(r.status===409?'Changed elsewhere. Sync again.':[401,403,404].includes(r.status)?'Check token access to quantprof-study and Contents read/write.':'GitHub returned '+r.status+'. Retry sync.');
- return raw?r.text():r.json()
-}
-async function read(){
- const info=await request('progress.json');
- const data=info.content?decode(info.content):JSON.parse(await request('progress.json',undefined,true));
- if(data.v!==1||!data.questions||!data.exercises||!data.lessons)throw Error('Unexpected progress file. Export a local backup.');
- return {sha:info.sha,data}
-}
 function merge(old,local,remote,key=''){
  if(JSON.stringify(old)===JSON.stringify(local))return remote;
  if(JSON.stringify(old)===JSON.stringify(remote)||JSON.stringify(local)===JSON.stringify(remote))return local;
@@ -72,54 +55,43 @@ const startData=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob("${seed
  const idx=site.lastIndexOf("'use strict';");
  if(idx<0)throw Error('Unsupported reader version.');
  const page=site.slice(0,idx)+init+site.slice(idx).replaceAll('localStorage.','storageAdapter.')
- .replace('>OFFLINE<','>SYNC<').replace('Continue with your saved work on this device.','Your progress syncs with your private GitHub repository.')
- .replace('Local progress','Progress backups').replace('Answers, notes, bookmarks and completion marks stay in this browser.','Answers, notes, bookmarks and completion marks sync to your private GitHub repository and remain in Git history.')
- .replace('Saved automatically on this device.','Check the sync status above before closing.');
+;
  frame.srcdoc=page;
 }
-function schedule(){clearTimeout(timer);timer=setTimeout(()=>sync(false),2400)}
 window.addEventListener('message',event=>{
- if(event.source!==frame.contentWindow||event.origin!=='null'||!credential||event.data?.type!=='state')return;
+ if(event.source!==frame.contentWindow||event.origin!=='null'||event.data?.type!=='state')return;
  const next=event.data.value;
  if(next?.v!==1||JSON.stringify(next)===JSON.stringify(shadow))return;
- current=merge(shadow,next,current);shadow=next;dirty=true;statusText('Unsaved changes');schedule()
+ current=merge(shadow,next,loadLocal());shadow=next;saveLocal()
 });
-async function sync(manual){
- if(busy||!credential||!current)return;
- busy=true;$('#sync').disabled=true;clearTimeout(timer);statusText('Syncing…');
- try{
-  const remote=await read(),snapshot=current;
-  let result=merge(base,snapshot,remote.data);
-  if(JSON.stringify(result)!==JSON.stringify(remote.data)){
-   await request('progress.json',{message:'Save study progress',sha:remote.sha,content:encode(result)})
-  }
-  current=merge(snapshot,current,result);base=result;
-  dirty=JSON.stringify(current)!==JSON.stringify(base);
-  lastSync=Date.now();
-  if(dirty){schedule();statusText('Unsaved changes')}
-  else if(JSON.stringify(snapshot)!==JSON.stringify(result)){
-   if(manual){delete $('#sync').dataset.refresh;mount();statusText('Synced · refreshed')}
-   else{statusText('Synced · refresh with Sync now');$('#sync').dataset.refresh='yes'}
-  }else if(manual&&$('#sync').dataset.refresh){delete $('#sync').dataset.refresh;mount();statusText('Synced')}
-  else statusText('Synced')
- }catch(e){statusText('Sync failed · '+e.message)}
- finally{busy=false;$('#sync').disabled=false}
+const libraryKey='study-access.library', progressKey='study-access.progress';
+function loadLocal(){return JSON.parse(localStorage.getItem(progressKey)||'null')||{v:1,last:1,lessons:{},questions:{},exercises:{}}}
+function saveLocal(){
+ try{localStorage.setItem(progressKey,JSON.stringify(current));statusText('Saved on this device')}
+ catch{statusText('Storage unavailable · export a backup before closing')}
 }
-$('#form').onsubmit=async e=>{
- e.preventDefault();if(window!==top)return;
- const key=$('#token').value.trim();$('#token').value='';
- if(!key.startsWith('github_pat_')){$('#message').textContent='Use a fine-grained token starting with github_pat_.';return}
- credential=key;$('#open').disabled=true;$('#message').textContent='Opening your private library…';
+async function direct(){
+ if(window!==top)return;
+ const hash=location.hash.slice(1);
+ let key=hash;
+ if(!key)try{key=localStorage.getItem(libraryKey)}catch{}
+ if(!key||!/^[0-9a-f]{64}$/.test(key))return;
+ $('#message').textContent='Opening your library…';
  try{
-  const [file,remote]=await Promise.all([request('index.html?ref=7774f5d07a97c39dcd81a182e7f41d478f84864d',undefined,true),read()]);
-  const actual=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',encoder.encode(file))),b=>b.toString(16).padStart(2,'0')).join('');
-  if(actual!==digest)throw Error('Reader verification failed. Check the published version.');
-  site=file;current=base=remote.data;mount();$('#panel').hidden=false;$('#login').hidden=true;lastSync=Date.now();statusText('Synced')
- }catch(err){credential='';$('#message').textContent=err.message}
- finally{$('#open').disabled=false}
-};
-$('#sync').onclick=()=>sync(true);
-$('#logout').onclick=async()=>{if(dirty)await sync(true);if(dirty||busy)return;credential='';location.reload()};
-window.addEventListener('beforeunload',e=>{if(dirty){e.preventDefault();e.returnValue=''}});
-document.addEventListener('visibilitychange',()=>{if(!current)return;if(document.hidden&&dirty)sync(false);else if(!document.hidden&&Date.now()-lastSync>60000)sync(false)});
+  const secret=await crypto.subtle.importKey('raw',Uint8Array.from(key.match(/../g),x=>parseInt(x,16)),'AES-GCM',false,['decrypt']);
+  const response=await fetch('./library.bin?v='+digest.slice(0,12),{credentials:'omit'});
+  if(!response.ok)throw Error();
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  const packed=await crypto.subtle.decrypt({name:'AES-GCM',iv:bytes.slice(0,12)},secret,bytes.slice(12));
+  const raw=await new Response(new Blob([packed]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer();
+  const check=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',raw)),b=>b.toString(16).padStart(2,'0')).join('');
+  if(check!==digest)throw Error();
+  site=decoder.decode(raw);
+  try{localStorage.setItem(libraryKey,key)}catch{}
+  current=loadLocal();mount();$('#panel').hidden=false;$('#login').hidden=true;statusText('On this device');
+ }catch{$('#message').textContent='Could not open this copy. Retry your original link in an up-to-date browser.'}
+}
+window.addEventListener('storage',e=>{if(e.key===progressKey&&current)statusText('Changed in another tab · reload')});
+direct();
+
 </script></body></html>
