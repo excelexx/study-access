@@ -2,7 +2,7 @@
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://api.github.com; frame-src blob:; img-src data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src https://api.github.com; frame-src 'self'; img-src data:; base-uri 'none'; form-action 'none'">
 <title>Study library</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#0a0b0e;color:#f5f6fa;font:16px/1.55 system-ui,sans-serif;color-scheme:dark}main{max-width:500px;margin:auto;padding:clamp(36px,12vh,145px) 24px 40px}
@@ -57,7 +57,11 @@ function merge(old,local,remote,key=''){
 }
 function mount(){
  shadow=current;const seed=encode(current);
- const init=`const startData=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob("${seed}"),c=>c.charCodeAt(0))));
+ const init=`document.addEventListener('click',e=>{
+ const a=e.target.closest('a[href^="#"]');
+ if(a&&a.id!=='skip'&&a.getAttribute('href')!==location.hash){e.preventDefault();location.hash=a.getAttribute('href')}
+},true);
+const startData=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob("${seed}"),c=>c.charCodeAt(0))));
  let prefs=startData.display;delete startData.display;
  let model=startData;
  const storageAdapter={getItem(k){return JSON.stringify(k.endsWith('.display')?prefs||{}:model)},setItem(k,s){
@@ -71,9 +75,7 @@ function mount(){
  .replace('>OFFLINE<','>SYNC<').replace('Continue with your saved work on this device.','Your progress syncs with your private GitHub repository.')
  .replace('Local progress','Progress backups').replace('Answers, notes, bookmarks and completion marks stay in this browser.','Answers, notes, bookmarks and completion marks sync to your private GitHub repository and remain in Git history.')
  .replace('Saved automatically on this device.','Check the sync status above before closing.');
- if(blob)URL.revokeObjectURL(blob);
- blob=URL.createObjectURL(new Blob([page],{type:'text/html'}));
- frame.src=blob;
+ frame.srcdoc=page;
 }
 function schedule(){clearTimeout(timer);timer=setTimeout(()=>sync(false),2400)}
 window.addEventListener('message',event=>{
