@@ -38,9 +38,19 @@ function merge(old,local,remote,key=''){
  if(key==='notes'&&remote&&local&&typeof remote==='string'&&typeof local==='string')return remote+'\n\n–– Other device ––\n\n'+local;
  return local
 }
+// Keep the public question number separate from the private bookmark fragment.
+function problemNumber(value){
+ return /^[1-9][0-9]{0,3}$/.test(value)&&Number(value)<=1131?Number(value):0
+}
+const requested=problemNumber(new URLSearchParams(location.search).get('problem'));
 function mount(){
  shadow=current;const seed=encode(current);
- const init=`document.addEventListener('click',e=>{
+ const init=`const initialRoute='${requested?'#problem/'+requested:''}';
+ window.addEventListener('hashchange',()=>{
+  const route=(location.hash||initialRoute).split('?')[0].split('/');
+  parent.postMessage({type:'route',number:route[0]==='#problem'?route[1]:0},'${location.origin}')
+ });
+ document.addEventListener('click',e=>{
  const a=e.target.closest('a[href^="#"]');
  if(a&&a.id!=='skip'&&a.getAttribute('href')!==location.hash){e.preventDefault();location.hash=a.getAttribute('href')}
 },true);
@@ -56,10 +66,20 @@ const startData=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob("${seed
  if(idx<0)throw Error('Unsupported reader version.');
  const page=site.slice(0,idx)+init+site.slice(idx).replaceAll('localStorage.','storageAdapter.')
 ;
- frame.srcdoc=page;
+ // The sandboxed reader starts at about:srcdoc with no hash.
+ frame.srcdoc=page.replace("location.hash.slice(1).split('?')","(location.hash||initialRoute).slice(1).split('?')");
 }
 window.addEventListener('message',event=>{
- if(event.source!==frame.contentWindow||event.origin!=='null'||event.data?.type!=='state')return;
+ if(event.source!==frame.contentWindow||event.origin!=='null')return;
+ if(event.data?.type==='route'){
+  const n=problemNumber(event.data.number),url=new URL(location.href);
+  if(n)url.searchParams.set('problem',String(n));else url.searchParams.delete('problem');
+  // Never include the unlock fragment in a copied problem URL.
+  url.hash='';
+  history.replaceState(null,'',url);
+  return
+ }
+ if(event.data?.type!=='state')return;
  const next=event.data.value;
  if(next?.v!==1||JSON.stringify(next)===JSON.stringify(shadow))return;
  current=merge(shadow,next,loadLocal());shadow=next;saveLocal()
@@ -88,10 +108,12 @@ async function direct(){
   if(check!==digest)throw Error();
   site=decoder.decode(raw);
   try{localStorage.setItem(libraryKey,key)}catch{}
-  current=loadLocal();mount();$('#panel').hidden=false;$('#login').hidden=true;statusText('On this device');
+  current=loadLocal();mount();
+  if(requested&&hash&&localStorage.getItem(libraryKey)===key)history.replaceState(null,'',location.pathname+location.search);
+  $('#panel').hidden=false;$('#login').hidden=true;statusText('On this device');
  }catch{$('#message').textContent='Could not open this copy. Retry your original link in an up-to-date browser.'}
 }
-window.addEventListener('storage',e=>{if(e.key===progressKey&&current)statusText('Changed in another tab · reload')});
+window.addEventListener('storage',e=>{if(e.key===libraryKey&&e.newValue&&!site)direct();if(e.key===progressKey&&current)statusText('Changed in another tab · reload')});
 direct();
 
 </script></body></html>
