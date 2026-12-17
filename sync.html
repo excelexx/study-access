@@ -11,7 +11,7 @@ input,button{font:inherit;border:1px solid #363943;border-radius:9px;padding:12p
 #message{color:#ffcf86;font-size:14px}#panel{display:flex;flex-direction:column;height:100vh;height:100dvh}header{display:flex;align-items:center;justify-content:flex-end;gap:10px;padding:6px 14px;background:#121518;border-bottom:1px solid #293038}header button{font-size:12px;padding:5px 10px;white-space:nowrap}#status{color:#baf59a;margin-right:auto;font-size:13px}iframe{border:none;flex:1;width:100%}[hidden]{display:none!important}
 </style></head><body>
 <main id="login"><b>↗ &nbsp; PRIVATE LIBRARY</b><h1>Pick up where you left off.</h1><p>Use your GitHub token to open the course and sync your progress across devices.</p>
-<form id="form"><label for="token">Fine-grained GitHub token</label><input required id="token" autocomplete="off" type="password" spellcheck="false" placeholder="github_pat_…"><button id="open">Open study library →</button></form>
+<p id="destination"></p><form id="form"><label for="token">Fine-grained GitHub token</label><input required id="token" autocomplete="off" type="password" spellcheck="false" placeholder="github_pat_…"><button id="open">Open study library →</button></form>
 <div role="alert" id="message"></div><small>The token stays in memory for this session and goes only to GitHub’s API. Sign out when you finish on a shared device.</small>
 <details open><summary>First time on this device?</summary><ol><li><a href="https://github.com/settings/personal-access-tokens/new?name=Study%20library&amp;contents=write" target="_blank" rel="noopener noreferrer">Create a fine-grained token</a> in GitHub.</li><li>Under <strong>Only select repositories</strong>, choose <strong>quantprof-study</strong> only.</li><li>Set <strong>Contents</strong> to <strong>Read and write</strong>, generate the token and save it in your password manager.</li></ol></details>
 <details><summary>Bring over offline progress</summary><p>Open the chart icon in your offline copy and export progress. After signing in here, use the same icon to import your backup. Wait for Synced before closing.</p></details></main>
@@ -55,9 +55,25 @@ function merge(old,local,remote,key=''){
  if(key==='notes'&&remote&&local&&typeof remote==='string'&&typeof local==='string')return remote+'\n\n–– Other device ––\n\n'+local;
  return local
 }
+function problemNumber(value){
+ return /^[1-9][0-9]{0,3}$/.test(value)&&Number(value)<=1131?Number(value):0
+}
+let requested=problemNumber(new URLSearchParams(location.search).get('problem'));
+function updateDestination(){
+ for(const link of document.querySelectorAll('a[href^="sync.html"]')){
+  link.href='sync.html'+(requested?'?problem='+requested:'')
+ }
+ const hint=$('#destination');
+ if(hint)hint.textContent=requested?'After sign-in you’ll return to problem #'+requested+'.':'';
+}
+updateDestination();
 function mount(){
  shadow=current;const seed=encode(current);
- const init=`document.addEventListener('click',e=>{
+ const init=`const initialRoute='${requested?'#problem/'+requested:''}';
+ function reportProblem(number){
+  parent.postMessage({type:'route',number},'${location.origin}')
+ }
+ document.addEventListener('click',e=>{
  const a=e.target.closest('a[href^="#"]');
  if(a&&a.id!=='skip'&&a.getAttribute('href')!==location.hash){e.preventDefault();location.hash=a.getAttribute('href')}
 },true);
@@ -75,11 +91,29 @@ const startData=JSON.parse(new TextDecoder().decode(Uint8Array.from(atob("${seed
  .replace('>OFFLINE<','>SYNC<').replace('Continue with your saved work on this device.','Your progress syncs with your private GitHub repository.')
  .replace('Local progress','Progress backups').replace('Answers, notes, bookmarks and completion marks stay in this browser.','Answers, notes, bookmarks and completion marks sync to your private GitHub repository and remain in Git history.')
  .replace('Saved automatically on this device.','Check the sync status above before closing.');
- frame.srcdoc=page;
+ // srcdoc cannot always rewrite its history. Keep live filters in memory
+ // and in result links instead of navigating and replacing the search input.
+ frame.srcdoc=page
+  .replace("location.hash.slice(1).split('?')","(location.hash||initialRoute).slice(1).split('?')")
+  .replace("catch{location.hash=route('problems',params)}","catch{}")
+  .replace("if($('#qbox'))drawQuestion();","if($('#qbox'))drawQuestion();reportProblem(p.open);")
+  .replace("header();window.scrollTo(0,0);activeProblem=0;","header();window.scrollTo(0,0);activeProblem=0;reportProblem(view==='problem'?item:0);");
+
 }
 function schedule(){clearTimeout(timer);timer=setTimeout(()=>sync(false),2400)}
 window.addEventListener('message',event=>{
- if(event.source!==frame.contentWindow||event.origin!=='null'||!credential||event.data?.type!=='state')return;
+ if(event.source!==frame.contentWindow||event.origin!=='null')return;
+ if(event.data?.type==='route'){
+  const n=problemNumber(event.data.number);
+  if(n===requested)return;
+  requested=n;updateDestination();
+  const url=new URL(location.href);
+  if(n)url.searchParams.set('problem',String(n));else url.searchParams.delete('problem');
+  url.hash='';
+  history.replaceState(null,'',url);
+  return
+ }
+ if(!credential||event.data?.type!=='state')return;
  const next=event.data.value;
  if(next?.v!==1||JSON.stringify(next)===JSON.stringify(shadow))return;
  current=merge(shadow,next,current);shadow=next;dirty=true;statusText('Unsaved changes');schedule()
